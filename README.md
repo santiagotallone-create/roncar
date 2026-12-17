@@ -1,4 +1,4 @@
-# Roncar
+# Ronqui
 
 Webapp personal para Android (Chrome). Al activarla escucha con el micrófono; cuando detecta
 que empiezas a roncar graba 10 minutos y después pone lluvia hasta que la apagas. Por la mañana

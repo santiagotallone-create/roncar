@@ -176,7 +176,7 @@ async function finGrabacion() {
   getCtx();
   lluvia.iniciar(vol / 100, 20);
   if ('mediaSession' in navigator) {
-    try { navigator.mediaSession.metadata = new MediaMetadata({ title: 'Lluvia', artist: 'Roncar' }); } catch {}
+    try { navigator.mediaSession.metadata = new MediaMetadata({ title: 'Lluvia', artist: 'Ronqui' }); } catch {}
   }
   pintarNoche();
   await guardarNoche({ terminada: false });

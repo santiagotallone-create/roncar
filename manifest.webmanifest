@@ -1,6 +1,6 @@
 {
-  "name": "Roncar",
-  "short_name": "Roncar",
+  "name": "Ronqui",
+  "short_name": "Ronqui",
   "description": "Detecta cuándo empiezas a roncar, graba 10 minutos y pone lluvia.",
   "lang": "es",
   "start_url": "./",
