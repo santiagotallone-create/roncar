@@ -91,7 +91,16 @@ async function empezar() {
     return;
   }
   try {
-    if (!wlListo) { await c.audioWorklet.addModule('worklet.js'); wlListo = true; }
+    if (!wlListo) {
+      if (!window.WORKLET_SRC) await c.audioWorklet.addModule('worklet.js');
+      else {
+        // Versión de un solo archivo: el worklet va incrustado
+        const src = window.WORKLET_SRC;
+        try { await c.audioWorklet.addModule('data:text/javascript;charset=utf-8,' + encodeURIComponent(src)); }
+        catch { await c.audioWorklet.addModule(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); }
+      }
+      wlListo = true;
+    }
   } catch (e) {
     $('empezar').disabled = false;
     stream.getTracks().forEach((t) => t.stop());
@@ -371,4 +380,4 @@ pintarVol();
   const n = await leerNoche();
   if (n && n.activadaEn && (n.ronquidoEn ? n.audio : n.fin)) mostrarManana(n);
 })();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !window.WORKLET_SRC) navigator.serviceWorker.register('sw.js').catch(() => {});
