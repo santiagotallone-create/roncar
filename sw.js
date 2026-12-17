@@ -1,5 +1,5 @@
 // Guarda la app en el teléfono para que abra sin internet.
-const V = 'ronqui-v2';
+const V = 'ronqui-v3';
 const APP = ['./', 'index.html', 'app.js', 'detector.js', 'sonido.js', 'worklet.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(APP))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

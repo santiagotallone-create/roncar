@@ -4,14 +4,18 @@
 //   db    -> energía (en dB) de la banda grave, 70-900 Hz, donde vive el ronquido
 //   ratio -> qué parte de la energía total cae en esa banda (0..1)
 //
+// La tos se descarta por su forma: arranca de golpe (llega al máximo en menos de 0,1 s)
+// y es corta, mientras que el ronquido crece poco a poco. Una tos además corta la cadena:
+// solo cuentan los ronquidos que vienen después.
+//
 // Un ronquido es un "evento" corto (0,25 a 3,5 s) que sobresale del ruido de fondo
 // y se repite con el ritmo de la respiración (cada 1,8 a 12 s), de forma bastante regular.
 // Cuando encuentra una cadena de N eventos así, devuelve el inicio del primero.
 
 export const SENSIBILIDAD = {
-  alta:  { umbralDb: 6,  minEventos: 3 },
-  media: { umbralDb: 8,  minEventos: 4 },
-  baja:  { umbralDb: 11, minEventos: 5 },
+  alta:  { umbralDb: 6,  minEventos: 4 },
+  media: { umbralDb: 8,  minEventos: 5 },
+  baja:  { umbralDb: 11, minEventos: 6 },
 };
 
 export class SnoreDetector {
@@ -21,7 +25,11 @@ export class SnoreDetector {
     this.minEventos = p.minEventos;
     this.frameSec = frameSec;
     this.minRatio = 0.45;
-    this.minDur = 0.25;
+    this.minDur = 0.4;
+    this.ataqueTos = 0.1;          // llegar al máximo en ≤ 0,1 s = golpe (tos, golpe)
+    this.durMaxTos = 1.0;
+    this.ultimaTos = -Infinity;
+    this.toses = 0;
     this.maxDur = 3.5;
     this.huecoMax = 0.2;          // silencio permitido dentro de un mismo evento
     this.intMin = 1.8;            // intervalo mínimo entre ronquidos
@@ -33,6 +41,8 @@ export class SnoreDetector {
     this.ultimoArriba = 0;
     this.pico = -Infinity;
     this.eventos = [];
+    this.dbPrev = -100;
+    this.reataque = false;
     this.onset = null;
   }
 
@@ -51,15 +61,23 @@ export class SnoreDetector {
     let out = null;
 
     if (arriba) {
-      if (!this.enEvento) { this.enEvento = true; this.inicio = t; this.pico = -Infinity; this.suma = 0; this.n = 0; }
+      if (!this.enEvento) { this.enEvento = true; this.inicio = t; this.pico = -Infinity; this.tPico = t; this.suma = 0; this.n = 0; this.reataque = false; }
+      else if (t - this.inicio > 0.1 && db - this.dbPrev >= 6 && this.pico - (this.dbPrev - this.fondo) >= 8) this.reataque = true; // bajó mucho y volvió a subir de golpe: segunda tos
       this.ultimoArriba = t;
       this.suma += db; this.n++;
-      if (db - this.fondo > this.pico) this.pico = db - this.fondo;
+      if (db - this.fondo > this.pico) { this.pico = db - this.fondo; this.tPico = t; }
     } else if (this.enEvento && t - this.ultimoArriba > this.huecoMax) {
       this.enEvento = false;
       const dur = this.ultimoArriba - this.inicio + this.frameSec;
-      if (dur >= this.minDur && dur <= this.maxDur) {
-        const ev = { inicio: this.inicio, dur, pico: this.pico };
+      const ataque = this.tPico - this.inicio;
+      const esTos = (ataque <= this.ataqueTos && dur <= this.durMaxTos && dur >= 0.15) || (this.reataque && dur <= 2.5);
+      if (esTos) {
+        // Tos (o golpe seco): no cuenta y rompe la cadena de ronquidos
+        this.ultimaTos = this.inicio;
+        this.toses++;
+        out = { tos: { inicio: this.inicio, dur } };
+      } else if (dur >= this.minDur && dur <= this.maxDur) {
+        const ev = { inicio: this.inicio, dur, pico: this.pico, ataque };
         this.eventos.push(ev);
         out = { evento: ev };
         const onset = this.#buscarCadena();
@@ -73,6 +91,7 @@ export class SnoreDetector {
       this.fondo = this.suma / this.n;
     }
 
+    this.dbPrev = db;
     // Guardamos solo los últimos 2 minutos de eventos.
     while (this.eventos.length && t - this.eventos[0].inicio > 120) this.eventos.shift();
     return out;
@@ -81,7 +100,9 @@ export class SnoreDetector {
   #buscarCadena() {
     const ev = this.eventos;
     const cadena = [ev[ev.length - 1]];
+    if (cadena[0].inicio <= this.ultimaTos) return null;
     for (let i = ev.length - 2; i >= 0; i--) {
+      if (ev[i].inicio <= this.ultimaTos) break;   // nada de antes de una tos
       const d = cadena[0].inicio - ev[i].inicio;
       if (d < this.intMin) continue;      // un evento muy pegado (exhalación, ruido) no rompe la cadena
       if (d > this.intMax) break;

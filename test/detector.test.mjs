@@ -125,3 +125,102 @@ test('ronquido con un ventilador de fondo: detecta', () => {
   const { onset } = correr(s, 220);
   assert.ok(onset !== null && Math.abs(onset - 100) < 2, `onset ${onset}`);
 });
+
+// ---- Tos ----
+// Tos: golpe explosivo (ataque casi instantáneo), corto, de banda ancha con algo de graves.
+function tosEn(rand) {
+  const hp = biquad('hp', 300);
+  return (t, dur = 0.35, amp = 0.12) => {
+    if (t < 0 || t > dur) return 0;
+    const env = Math.min(1, t / 0.008) * Math.exp(-t / (dur * 0.35));
+    const ruido = rand() * 2 - 1;
+    const grave = Math.sin(2 * Math.PI * 150 * t) * 0.6;
+    return (hp(ruido) * 0.8 + grave * 0.5 + ruido * 0.3) * env * amp;
+  };
+}
+function escenaTos({ golpes, seed = 51, amp = 0.12, dur = 0.35, extra = () => 0 }) {
+  const rand = rng(seed), ruido = fondo(rng(seed + 1)), tos = tosEn(rng(seed + 2));
+  golpes.sort((a, b) => a - b);
+  let k = 0;
+  return (t) => {
+    while (k < golpes.length - 1 && golpes[k + 1] <= t) k++;
+    return ruido() + extra(t) + (golpes[k] <= t ? tos(t - golpes[k], dur, amp) : 0);
+  };
+}
+
+test('tos suelta y regular (cada 4 s): no detecta', () => {
+  const golpes = []; for (let t = 30; t < 200; t += 4 + ((t * 7) % 1) * 0.6 - 0.3) golpes.push(t);
+  assert.equal(correr(escenaTos({ golpes }), 220).onset, null);
+});
+
+test('ataques de tos (2-3 golpes seguidos, cada 5 s): no detecta', () => {
+  const golpes = []; for (let t = 30; t < 200; t += 5) { golpes.push(t, t + 0.55); if (Math.round(t) % 10 === 0) golpes.push(t + 1.1); }
+  assert.equal(correr(escenaTos({ golpes, seed: 61 }), 220).onset, null);
+  assert.equal(correr(escenaTos({ golpes, seed: 62 }), 220, 'alta').onset, null);
+});
+
+test('tos larga y fuerte (0,6 s) cada 4 s: no detecta', () => {
+  const golpes = []; for (let t = 20; t < 200; t += 4) golpes.push(t);
+  assert.equal(correr(escenaTos({ golpes, dur: 0.6, amp: 0.2, seed: 71 }), 220).onset, null);
+});
+
+test('tose un rato y luego ronca: detecta el ronquido, no la tos', () => {
+  const ron = escenaRonquidos({ desde: 150, seed: 81 });
+  const golpes = []; for (let t = 40; t < 120; t += 3.5) golpes.push(t, t + 0.5);
+  const { onset } = correr(escenaTos({ golpes, seed: 82, extra: (t) => ron(t) }), 260);
+  assert.ok(onset !== null && Math.abs(onset - 150) < 1.5, `onset ${onset}`);
+});
+
+// Tos "de pecho": mucha energía grave (el caso que se confundía en el teléfono)
+function escenaTosGrave({ golpes, seed = 91, dur = 0.45, amp = 0.15, extra = () => 0 }) {
+  const ruido = fondo(rng(seed)), r = rng(seed + 1), lp = biquad('lp', 600);
+  golpes.sort((a, b) => a - b);
+  let k = 0;
+  return (t) => {
+    while (k < golpes.length - 1 && golpes[k + 1] <= t) k++;
+    const u = t - golpes[k];
+    let x = 0;
+    if (u >= 0 && u < dur) {
+      const env = Math.min(1, u / 0.01) * Math.exp(-u / (dur * 0.4));
+      x = (lp(r() * 2 - 1) * 1.5 + Math.sin(2 * Math.PI * 120 * u) * 0.5 + (r() * 2 - 1) * 0.15) * env * amp;
+    } else lp(0);
+    return ruido() + extra(t) + x;
+  };
+}
+
+test('tos de pecho (grave) cada 4 s: no detecta', () => {
+  const golpes = []; for (let t = 30; t < 200; t += 4 + ((t * 3) % 1) * 0.8 - 0.4) golpes.push(t);
+  assert.equal(correr(escenaTosGrave({ golpes }), 220).onset, null);
+  assert.equal(correr(escenaTosGrave({ golpes, seed: 92 }), 220, 'alta').onset, null);
+});
+
+test('ataques de tos de pecho (dobles) cada 5 s: no detecta', () => {
+  const golpes = []; for (let t = 30; t < 200; t += 5) golpes.push(t, t + 0.6);
+  assert.equal(correr(escenaTosGrave({ golpes, seed: 93 }), 220).onset, null);
+});
+
+test('tos de pecho y luego ronquido: detecta el ronquido', () => {
+  const ron = escenaRonquidos({ desde: 150, seed: 94 });
+  const golpes = []; for (let t = 40; t < 125; t += 4) golpes.push(t);
+  const { onset } = correr(escenaTosGrave({ golpes, seed: 95, extra: (t) => ron(t) }), 260);
+  assert.ok(onset !== null && Math.abs(onset - 150) < 1.5, `onset ${onset}`);
+});
+
+test('ronquido áspero (arranque rápido y amplitud irregular) se sigue detectando', () => {
+  const rand = rng(101), ruido = fondo(rng(102)), lp = biquad('lp', 500);
+  const inicios = []; for (let t = 80; t < 400; t += 3.5 + rand() * 1.5) inicios.push(t);
+  let k = 0, am = 1;
+  const s = (t) => {
+    while (k < inicios.length - 1 && inicios[k + 1] <= t) k++;
+    const u = t - inicios[k], dur = 0.9;
+    let x = ruido();
+    if (u >= 0 && u < dur) {
+      if (Math.random() < 20 / SR) am = 0.6 + rand() * 0.8; // aleteo irregular del paladar
+      const env = Math.min(1, u / 0.18) * (1 - (u / dur) ** 4);
+      x += (lp(rand() * 2 - 1) * 2 + Math.sin(2 * Math.PI * 70 * u) * 0.6) * env * am * 0.06;
+    }
+    return x;
+  };
+  const { onset } = correr(s, 200);
+  assert.ok(onset !== null && Math.abs(onset - 80) < 1.5, `onset ${onset}`);
+});
